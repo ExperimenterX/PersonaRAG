@@ -1,0 +1,5 @@
+{
+  "name": "PersonaRAG – Personal AI",
+  "description": "An intelligent AI assistant powered by Retrieval-Augmented Generation (RAG) that answers questions about Bhavani Shankar's background, experience, projects, skills, and certifications.",
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

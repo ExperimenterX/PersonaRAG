@@ -1,27 +1,18 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-numpy==1.26.4
-pydantic==1.10.14
-python-dotenv==1.0.1
-
-faiss-cpu
-farm-haystack==1.26.2
-sentence-transformers==3.0.1
-# transformers==4.44.2
-torch>=2.1.0
-
-# Database dependencies
-SQLAlchemy<2.0
-
-pypdf
-python-docx
-
-openai>=1.0.0
-
-rank-bm25
-
-# Optional benchmark datasets loader (HotpotQA / NQ / TriviaQA / MultiReQA)
-# datasets>=2.20.0
-
-# Optional: enable BM25 later (comment out if you don't want Java/Lucene deps)
-# pyserini==0.40.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+sqlalchemy>=2.0.35
+alembic>=1.13.3
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.9
+redis>=5.1.0
+celery>=5.4.0
+qdrant-client>=1.12.0
+sentence-transformers>=3.1.1
+google-genai>=0.1.1
+openai>=1.52.0
+minio>=7.2.9
+python-multipart>=0.0.12
+httpx>=0.27.2
+docling>=2.0.0
+pytest>=8.3.3

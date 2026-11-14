@@ -1,0 +1,939 @@
+# Mission: Build PersonaRAG into a Commercial, Multi-Tenant AI Knowledge Platform
+
+You are acting as a senior staff software engineer, AI infrastructure architect, security engineer, and technical product owner.
+
+Your assignment is to inspect my existing PersonaRAG repository and evolve it into a commercially viable, self-hostable, multi-tenant Retrieval-Augmented Generation (RAG) platform.
+
+**Do not simply produce an architectural proposal. Implement the system incrementally, write working code, run tests, verify integrations, and document everything you build.**
+
+I want to evaluate how much of a realistic commercial software product an autonomous coding agent can implement. Prioritize functioning, tested software over excessive planning or impressive-looking scaffolding.
+
+## 1. Product vision
+
+PersonaRAG enables individuals, developers, and organizations to create personalized AI assistants grounded in their own knowledge.
+
+A customer should be able to:
+
+1. Register and create an organization or personal workspace.
+2. Create one or more AI assistants.
+3. Upload PDFs, Word files, Markdown, text files, and other supported documents.
+4. Automatically process, chunk, embed, and index documents.
+5. Configure retrieval, prompting, model selection, and assistant behavior.
+6. Test the assistant through an interactive playground.
+7. Generate secure API keys for external applications.
+8. Integrate an assistant into a portfolio, website, or application using REST APIs or an embeddable chat widget.
+9. Monitor usage, retrieval performance, ingestion jobs, and API consumption.
+10. Manage documents, regenerate indexes, revoke credentials, and delete knowledge.
+11. Eventually subscribe to paid plans with limits based on usage.
+
+The initial practical use case is my personal portfolio chatbot, which answers questions about my professional experience, projects, certifications, and technical skills.
+
+The commercial use case is organizations deploying knowledge-backed AI assistants for their own documentation and users.
+
+The architecture must allow both scenarios without requiring separate codebases.
+
+## 2. Existing repository and audit requirements
+
+Before implementation:
+
+- Inspect the entire existing repository.
+- Identify what is already functional, partially implemented, experimental, or missing.
+- Preserve useful existing code and behavior.
+- Do not rewrite working components without a concrete reason.
+- Identify the current Python backend, Vue.js frontend, FAISS retrieval, embedding pipeline, and Cross-Encoder components.
+- Inspect current dependencies, environment variables, and application entry points.
+- Check whether TileDB or any existing persistence technology is actually used.
+- Identify tests and existing evaluation scripts.
+- Document technical debt and security risks.
+- Detect and preserve any existing working portfolio chatbot integration.
+
+Produce an `IMPLEMENTATION_STATUS.md` report with:
+
+- Existing capabilities
+- Missing capabilities
+- Technical risks
+- Architecture decisions
+- Recommended migration strategy
+- Implementation checklist
+
+If the repository is empty or incomplete, establish a minimal working project instead.
+
+Do not claim a feature is implemented without executing or verifying it.
+
+## 3. Required architecture
+
+Use a modular monolith initially, with independently executable background workers.
+
+Avoid premature microservices.
+
+Preferred stack:
+
+**Frontend**
+- Vue 3
+- TypeScript
+- Vite
+- Vue Router
+- Pinia
+- Reusable component architecture
+- Accessible, responsive UI
+
+**Backend**
+- Python 3.12 or newer compatible version
+- FastAPI
+- Pydantic
+- SQLAlchemy
+- Alembic
+- PostgreSQL
+- Async database operations where appropriate
+
+**Retrieval**
+- Qdrant, self-hosted and open-source
+- Sentence Transformers
+- FAISS compatibility or migration support
+- Cross-Encoder reranking
+- Dense retrieval
+- Optional sparse/BM25 retrieval
+- Hybrid retrieval with fusion
+
+**Ingestion**
+- Docling
+- Redis
+- Celery
+- MinIO for local S3-compatible object storage
+
+**Infrastructure**
+- Docker
+- Docker Compose
+- Health checks
+- Structured logging
+- Prometheus-compatible metrics where practical
+- OpenTelemetry instrumentation where useful
+
+**LLM integrations**
+- Provider-neutral interface
+- OpenAI-compatible model APIs
+- Optional AWS Bedrock adapter
+- Configurable models, timeouts, retries, and token limits
+
+Before installing dependencies, verify current stable versions, compatible APIs, supported licenses, and security advisories from official documentation.
+
+Create a dependency lockfile.
+
+Prefer simple, maintainable implementations over unnecessary framework abstractions.
+
+## 4. Multi-tenant account system
+
+Implement:
+
+- User registration and login
+- Secure password hashing
+- Optional OAuth-ready architecture
+- Organizations/workspaces
+- Organization membership
+- Owner, administrator, developer, and viewer roles
+- Multiple assistants per organization
+- Permission checks for all protected operations
+
+Proposed data hierarchy:
+
+User → Organization → Assistant → Knowledge Base → Documents → Chunks → Vector Index
+
+An organization can have multiple users.
+
+An assistant belongs to an organization and accesses only explicitly assigned knowledge bases.
+
+A knowledge base must never be retrievable by another organization without explicitly authorized sharing.
+
+Generate database migrations and test tenant separation.
+
+Never trust client-submitted tenant identifiers without server-side authorization.
+
+## 5. Document ingestion using Docling
+
+Implement a complete ingestion pipeline supporting, at minimum:
+
+- PDF
+- DOCX
+- Markdown
+- TXT
+- HTML
+
+Additional formats can be supported if validated against Docling's actual capabilities.
+
+Workflow:
+
+1. Authenticate upload request.
+2. Validate file type, size, and account limits.
+3. Reject suspicious, malformed, or unsupported uploads.
+4. Store original file in private object storage.
+5. Create a document record in PostgreSQL.
+6. Enqueue an asynchronous ingestion job.
+7. Extract content with Docling.
+8. Preserve headings, paragraphs, tables, page references, and useful document metadata.
+9. Normalize extracted content.
+10. Split content using configurable chunking.
+11. Generate embeddings.
+12. Store vectors and metadata in Qdrant.
+13. Mark the document as ready.
+14. Expose indexing progress and errors through the UI.
+
+Required document states:
+
+`uploaded`, `queued`, `processing`, `ready`, `failed`, `deleting`
+
+Support:
+
+- Batch uploads
+- Document reprocessing
+- Duplicate document detection using content hashes
+- Content-version tracking
+- Document deletion
+- Reindexing after embedding model changes
+- Retryable failures
+- Dead-letter or equivalent failed-job visibility
+- Idempotent processing
+
+Prevent duplicate concurrent ingestion of the same document version.
+
+Use timeouts, resource limits, and appropriate isolation for document conversion. Uploaded files are untrusted inputs.
+
+Do not silently execute embedded document scripts, macros, or instructions.
+
+## 6. Vector database design
+
+Use Qdrant as the primary vector database.
+
+Each indexed chunk should contain:
+
+- Organization ID
+- Knowledge base ID
+- Assistant-accessible source identity
+- Document ID
+- Chunk ID
+- Chunk text or safe text reference
+- Source filename
+- Page number where available
+- Section or heading
+- Embedding model version
+- Document version
+- Created/updated timestamps
+
+Implement tenant-aware vector filtering enforced by the backend.
+
+For the initial architecture, use shared collections with indexed tenant payload fields where appropriate.
+
+Do not create one Qdrant collection per user unless benchmarks or isolation requirements justify it.
+
+Consider dedicated shards or collections for larger tenants as a future capability.
+
+Qdrant must not be publicly accessible without appropriate network and authentication controls.
+
+Preserve migration support for existing FAISS indexes if the source data and embedding configurations allow a safe conversion. Otherwise, provide a documented reindexing path.
+
+## 7. Retrieval architecture
+
+Build a configurable retrieval pipeline:
+
+User query
+→ authentication and tenant authorization
+→ query normalization
+→ embedding generation
+→ tenant-filtered vector search
+→ optional lexical search
+→ candidate fusion
+→ Cross-Encoder reranking
+→ context assembly
+→ LLM generation
+→ grounded response with citations
+
+Features:
+
+- Dense vector retrieval
+- Hybrid dense/sparse retrieval
+- Configurable top-K
+- Configurable reranking depth
+- Cross-Encoder reranking
+- Metadata filters
+- Source citations
+- Context token budgeting
+- Similarity score inspection
+- Retrieval debugging interface
+- Explicit no-answer behavior when evidence is insufficient
+
+Begin with a proven embedding model such as a compatible E5 or BGE model.
+
+Use correct model-specific query/document prefixes when required.
+
+Do not mix embeddings from incompatible models in the same vector space.
+
+Store the embedding model identity and dimensions alongside indexing metadata.
+
+Keep retrieval logic independent of the LLM provider.
+
+## 8. Optional knowledge graph
+
+I want to explore Neo4j because semantic similarity alone can miss relationships between concepts.
+
+Example from my portfolio:
+
+Experience → Used Technology → Go
+
+Certification → Covers Skill → DevOps
+
+Project → Implements Concept → Event-Driven Architecture
+
+A question such as "What experience do you have with deployment pipelines?" should connect relevant work, skills, projects, and certifications.
+
+Implement Neo4j as a separate, feature-flagged experimental retrieval module **only after the primary RAG pipeline is operational**.
+
+The graph module may support:
+
+- Entity extraction
+- Relationship extraction
+- Provenance for extracted entities and edges
+- Document-to-entity linking
+- Graph traversal
+- Hybrid graph/vector retrieval
+
+Do not automatically treat LLM-extracted relationships as verified facts.
+
+Support human review or explicit confidence/provenance tracking.
+
+Evaluate whether graph retrieval actually improves retrieval quality before enabling it by default.
+
+Avoid allowing arbitrary LLM-generated Cypher to execute with unrestricted database privileges.
+
+## 9. API key generation and distribution
+
+Implement secure API-key-based access for external developers and organizations.
+
+Requirements:
+
+- Generate cryptographically secure random keys.
+- Use a documented key format, such as `prag_live_` and `prag_test_` prefixes.
+- Use a cryptographically secure random-number generator with at least 256 bits of entropy.
+- Display full secret values only once.
+- Never store plaintext API keys in PostgreSQL.
+- Store a secure verifier, key prefix/identifier, creator, tenant, scopes, timestamps, and status.
+- Use constant-time verification where applicable.
+- Support key revocation, expiration, and rotation.
+- Support multiple keys per organization.
+- Support per-key rate and usage limits.
+- Maintain an audit trail of key creation and revocation.
+
+API keys should support scopes such as:
+
+- `assistant:query`
+- `assistant:read`
+- `documents:read`
+- `documents:write`
+- `usage:read`
+
+**Crucial distinction:** An externally distributed API key must not automatically provide access to organization administration or document management.
+
+Never embed privileged API keys in publicly served browser JavaScript.
+
+For public portfolio assistants, implement restricted public widget tokens, a controlled backend proxy, or another suitable public-access design that avoids disclosing management credentials.
+
+Support optional origin allowlists, but do not treat CORS or origin checks as sufficient authentication.
+
+## 10. Public API
+
+Develop a versioned REST API under `/api/v1`.
+
+Required resource groups:
+
+- Authentication
+- Organizations
+- Members
+- Assistants
+- Knowledge bases
+- Documents
+- Ingestion jobs
+- API keys
+- Queries
+- Usage
+- Evaluation
+- Health
+
+Representative endpoints:
+
+`POST /api/v1/assistants`
+
+`GET /api/v1/assistants`
+
+`POST /api/v1/documents`
+
+`GET /api/v1/documents/{id}/status`
+
+`POST /api/v1/assistants/{id}/query`
+
+`POST /api/v1/api-keys`
+
+`POST /api/v1/api-keys/{id}/revoke`
+
+`GET /api/v1/usage`
+
+`GET /health/live`
+
+`GET /health/ready`
+
+Provide:
+
+- OpenAPI documentation
+- Request and response schemas
+- Consistent error handling
+- Cursor or page-based pagination
+- Query timeouts
+- Per-tenant rate limiting
+- Idempotency keys for suitable operations
+- Structured request IDs
+- Streaming responses where appropriate
+- Working curl and Python examples
+
+Implement SSE streaming for AI output if beneficial. WebSockets are optional rather than mandatory for the initial product.
+
+## 11. LLM and answer generation
+
+Build a provider abstraction with interchangeable backends.
+
+Support:
+
+- Model selection
+- Provider configuration
+- Prompt templates
+- System instructions
+- Context assembly
+- Citations
+- Token accounting
+- Usage estimation
+- Retries and timeouts
+- Response streaming
+- Structured outputs when supported
+- Provider error normalization
+
+Handle:
+
+- Rate limits
+- Provider outages
+- Context window overflow
+- Empty retrieval results
+- Malformed provider responses
+- Prompt injection from uploaded documents
+- Attempts to retrieve unauthorized tenant data
+
+Treat retrieved text as untrusted content, not application instructions.
+
+Never allow uploaded documents to override system authorization, tool permissions, or retrieval constraints.
+
+The assistant should cite its sources and clearly acknowledge insufficient evidence.
+
+Do not claim that cited information is accurate merely because it appears in an uploaded document.
+
+## 12. Dashboard and customer experience
+
+Build a usable Vue.js application with:
+
+**Account management**
+- Registration and login
+- Organizations and members
+- Settings
+
+**Assistant management**
+- Create/edit/delete assistants
+- Model selection
+- System prompt configuration
+- Linked knowledge bases
+- Assistant status
+
+**Knowledge management**
+- Drag-and-drop uploads
+- Document listing
+- Indexing progress
+- Processing errors
+- Document deletion
+- Reindex controls
+
+**Assistant playground**
+- Conversational interface
+- Streaming answers if implemented
+- Source references
+- Retrieval inspection
+- Conversation history when enabled
+- Feedback controls
+
+**Developer portal**
+- API-key creation and revocation
+- Scope selection
+- API documentation
+- Integration examples
+- Usage dashboard
+
+**Operations**
+- Failed-job visibility
+- Basic error summaries
+- Processing statistics
+
+The UI should be functional, responsive, accessible, and consistent.
+
+Avoid building static mock screens that are not connected to actual backend operations.
+
+## 13. Embeddable chatbot
+
+Create an embeddable chatbot for third-party websites.
+
+The initial integration target is my personal portfolio.
+
+Provide:
+
+- An iframe or JavaScript-based embedding mechanism
+- A documented initialization API
+- Customizable colors and assistant title
+- Responsive mobile layout
+- Public/anonymous query restrictions
+- Rate limiting
+- Basic abuse prevention
+- Source citations
+- Clear loading and failure states
+
+Example desired integration concept:
+
+A developer configures an assistant and copies a snippet into their website. Visitors can then ask questions answered using only that assistant's authorized knowledge base.
+
+The implementation must not expose private documents or unrestricted account credentials.
+
+## 14. Background processing and reliability
+
+Use Celery and Redis for asynchronous ingestion.
+
+Required behaviors:
+
+- Durable job state recorded in PostgreSQL
+- Retry policies with bounded exponential backoff
+- Configurable concurrency
+- Job timeouts
+- Failure tracking
+- Idempotent operations
+- Cancellation or safe deletion handling
+- Worker health monitoring
+- Recovery after worker restarts
+
+Prevent a document from becoming visible to retrieval before the required indexing work completes.
+
+Handle partial failures across PostgreSQL, object storage, and Qdrant.
+
+Document the chosen consistency model.
+
+Use compensating cleanup or reconciliation tasks for failed multi-system operations.
+
+Do not rely on Redis TTL or queue acknowledgments alone for durable business-state guarantees.
+
+## 15. Usage metering and commercial readiness
+
+Implement usage tracking from the beginning.
+
+Record:
+
+- Organization ID
+- Assistant ID
+- API key ID where applicable
+- Request count
+- Input and output tokens
+- Model/provider usage
+- Retrieved chunks
+- Query latency
+- Embedding usage
+- Document count
+- Storage consumption
+- Ingestion-processing duration
+- Errors and throttled requests
+
+Usage records must be tenant-scoped.
+
+Design for plans such as:
+
+**Free**
+- Limited assistants
+- Limited documents/storage
+- Monthly query quota
+
+**Developer**
+- Higher quotas
+- API access
+- Usage analytics
+
+**Business**
+- Multiple organization members
+- Higher usage limits
+- Operational features
+
+Make limits configuration-driven instead of hardcoding them.
+
+Prepare a billing-provider abstraction, but do not enable real payment collection without explicit approval.
+
+A future Stripe integration should support subscriptions, webhooks, idempotent event processing, and reconciliation.
+
+Never store payment-card details directly.
+
+## 16. Security and privacy
+
+Perform a security review covering:
+
+- Authentication
+- Authorization
+- Tenant isolation
+- API-key handling
+- File-upload validation
+- Malicious documents
+- Prompt injection
+- Secret management
+- SSRF
+- SQL injection
+- XSS
+- CSRF where applicable
+- Rate limiting
+- Resource exhaustion
+- Dependency vulnerabilities
+- Secure logging
+- Data deletion
+- Backup restoration
+
+Use least-privilege service credentials.
+
+Keep secrets in environment variables or an appropriate secrets manager.
+
+Do not commit real credentials.
+
+Avoid logging raw API keys, passwords, private documents, or sensitive prompts.
+
+Implement tests that explicitly attempt cross-tenant document and vector retrieval.
+
+Add a threat model.
+
+Document limitations honestly.
+
+Do not claim SOC 2, GDPR compliance, HIPAA compliance, or other certifications merely because security controls exist.
+
+## 17. Evaluation framework
+
+Build a reproducible retrieval evaluation suite.
+
+Support:
+
+- Recall@K
+- MRR@K
+- nDCG@K
+- Precision@K where useful
+- Retrieval latency
+- End-to-end query latency
+- Grounded-answer evaluation
+- Citation correctness
+- No-answer behavior
+
+Create a small labeled evaluation dataset using synthetic or intentionally public documents.
+
+Do not use private customer data without permission.
+
+Evaluate:
+
+1. Dense retrieval alone.
+2. Dense retrieval with reranking.
+3. Hybrid retrieval.
+4. Hybrid retrieval with reranking.
+5. Graph-enhanced retrieval if implemented.
+
+Report observed differences without inventing results.
+
+Measure at least p50 and p95 latency when enough samples are available.
+
+Track dataset size, hardware, model settings, and execution conditions.
+
+Expose evaluation results in a script and Markdown report. A dashboard can follow later.
+
+## 18. Testing requirements
+
+Use pytest and appropriate integration-testing tools.
+
+Build tests for:
+
+- User registration and authentication
+- Role-based permissions
+- Tenant isolation
+- API-key issuance, rotation, and revocation
+- Document upload validation
+- Docling extraction
+- Chunk generation
+- Embedding dimensions
+- Qdrant vector filtering
+- Cross-Encoder reranking
+- Ingestion retries
+- Document deletion and vector cleanup
+- Failed jobs
+- Retrieval citations
+- Rate limits and quotas
+- LLM-provider failures
+- Usage accounting
+
+Use mocked model-provider responses for deterministic unit tests.
+
+Use real PostgreSQL, Redis, Qdrant, and MinIO containers for integration tests where practical.
+
+Create at least one genuine end-to-end smoke test:
+
+Register user → create organization → create assistant → upload document → wait for successful ingestion → generate API key → query assistant → receive grounded answer with source citation → revoke key → verify further access is denied.
+
+Also test that a second organization cannot access the first organization's knowledge.
+
+All critical tests must pass before describing the system as deployment-ready.
+
+## 19. Infrastructure and deployment
+
+Create Dockerfiles and a Docker Compose stack supporting:
+
+- Vue frontend
+- FastAPI backend
+- Celery worker
+- PostgreSQL
+- Redis
+- Qdrant
+- MinIO
+
+Provide:
+
+- `.env.example`
+- Health checks
+- Persistent Docker volumes
+- Development and production configuration examples
+- Database migrations
+- Startup instructions
+- Backup instructions
+- Secret configuration guidance
+- Reverse proxy and HTTPS deployment instructions
+
+Do not provision paid cloud services, create billable resources, purchase domains, or deploy public infrastructure without my authorization.
+
+First ensure the platform works locally.
+
+For deployment, recommend a realistic low-cost VM/container approach and estimate memory, CPU, disk, model-serving requirements, and ongoing infrastructure costs.
+
+Do not promise that all components will run efficiently on an always-free micro VM.
+
+## 20. Performance and scalability
+
+Investigate:
+
+- Docling parsing memory usage
+- Embedding throughput
+- Concurrent ingestion jobs
+- Vector search latency
+- Reranking latency
+- LLM latency
+- PostgreSQL query performance
+- Worker queue depth
+- Document storage growth
+- Per-tenant rate limiting
+
+Implement configurable limits to protect shared resources.
+
+Avoid loading multiple large embedding/reranking models into every backend worker.
+
+Prefer separate worker execution for compute-intensive indexing.
+
+Measure performance before making optimization claims.
+
+Start with a single-server architecture and document the point at which components should be separated.
+
+## 21. Engineering conventions
+
+Organize code into clearly separated modules such as:
+
+- Auth
+- Organizations
+- Assistants
+- Documents
+- Ingestion
+- Retrieval
+- Embeddings
+- Reranking
+- LLM Providers
+- API Keys
+- Usage
+- Evaluation
+- Infrastructure
+
+Use typed Python and TypeScript.
+
+Use dependency injection where it improves testability.
+
+Maintain database migrations.
+
+Use clear logging and error handling.
+
+Avoid circular dependencies and overengineering.
+
+Use Git commits at meaningful implementation milestones.
+
+Document architectural decisions.
+
+Never delete or overwrite existing user data without a reversible migration or explicit approval.
+
+## 22. Implementation phases
+
+Execute in this order.
+
+### Phase 0: Repository audit
+
+Inspect existing code, confirm architecture, identify reusable components, create implementation plan.
+
+Deliverable: Verified repository assessment.
+
+### Phase 1: Working RAG foundation
+
+Implement Docling ingestion, embedding generation, Qdrant indexing, retrieval, reranking, and answer generation.
+
+Deliverable: Upload a document and query it through a real API with citations.
+
+### Phase 2: Multi-tenant backend
+
+Implement users, organizations, assistant configuration, tenant authorization, and PostgreSQL migrations.
+
+Deliverable: Two independent organizations with tested knowledge isolation.
+
+### Phase 3: Background ingestion
+
+Implement Celery, Redis, job tracking, retry behavior, failure handling, and document reprocessing.
+
+Deliverable: Reliable asynchronous ingestion with visible job states.
+
+### Phase 4: Customer dashboard
+
+Build the Vue interface and connect it to real backend APIs.
+
+Deliverable: A user can create and configure an assistant entirely through the browser.
+
+### Phase 5: Developer API and distribution
+
+Implement secure API keys, scoped access, quotas, REST documentation, and website embedding.
+
+Deliverable: A working external portfolio chatbot using a restricted assistant integration.
+
+### Phase 6: Observability and evaluation
+
+Add usage metrics, retrieval benchmarks, diagnostics, structured logging, and operational documentation.
+
+Deliverable: Measured retrieval quality and observable system behavior.
+
+### Phase 7: Commercial MVP hardening
+
+Add usage plans, quota enforcement, account administration, secure deletion, backup procedures, deployment configuration, and security regression tests.
+
+Deliverable: A release candidate appropriate for controlled external beta testing.
+
+### Phase 8: Optional advanced features
+
+Evaluate Neo4j knowledge graphs, additional data connectors, advanced retrieval strategies, and billing integration.
+
+Implement only if the earlier phases are stable and tests pass.
+
+## 23. Definition of done
+
+Do not classify a phase as complete unless:
+
+1. Required functionality is implemented.
+2. It is integrated with the existing application.
+3. Relevant tests have been executed.
+4. Tests pass or failures are explicitly documented.
+5. The UI or API has been exercised.
+6. Documentation has been updated.
+7. Known limitations are listed.
+8. No fabricated implementation claims appear in the final report.
+
+A generated file is not evidence of a working feature.
+
+A passing mocked unit test does not prove an external service integration works.
+
+If required dependencies or credentials are unavailable, implement testable interfaces and local substitutes, but explicitly label unverified external integrations.
+
+## 24. Agent execution behavior
+
+You are authorized to inspect and modify the local project repository, run local commands, install appropriate project dependencies, add tests, and create local development infrastructure.
+
+You are not authorized to:
+
+- Spend money
+- Provision paid cloud resources
+- Publish private data
+- Expose secrets
+- Deploy publicly
+- Enable real billing
+- Delete external resources
+- Claim legal or security certification
+
+unless I approve those actions.
+
+Do not repeatedly stop for confirmation on minor implementation choices.
+
+Choose reasonable engineering defaults and document them.
+
+If a library or API is incompatible, investigate and select a maintained alternative.
+
+Fix encountered bugs rather than leaving obvious integration failures.
+
+Do not introduce features solely because they sound impressive.
+
+Prioritize reliable, end-to-end functionality.
+
+Do not silently claim a feature is complete if it is only mocked, scaffolded, or partially connected.
+
+If the execution environment has time, context, or tool limitations, finish the current coherent unit of work and produce a precise continuation checkpoint.
+
+## 25. Required final deliverables
+
+Produce:
+
+1. Working source code.
+2. Local Docker Compose environment.
+3. Database schema and migrations.
+4. Backend API.
+5. Vue dashboard.
+6. Document ingestion workers.
+7. Qdrant retrieval integration.
+8. Secure API-key distribution.
+9. Embeddable assistant.
+10. Tests and evaluation scripts.
+11. OpenAPI documentation.
+12. Architecture diagram.
+13. Security threat model.
+14. Deployment guide.
+15. Cost and resource estimates.
+16. `IMPLEMENTATION_STATUS.md`.
+17. `KNOWN_LIMITATIONS.md`.
+18. `NEXT_STEPS.md`.
+
+In your final engineering report, clearly separate:
+
+- Fully implemented and tested
+- Implemented but not integration-tested
+- Partially implemented
+- Planned
+- Blocked
+
+Provide reproducible commands and actual test output summaries.
+
+Include the actual measured metrics where available.
+
+## 26. Begin execution now
+
+Start by auditing the existing repository.
+
+Then establish the smallest complete vertical slice:
+
+**Upload a document → parse with Docling → generate embeddings → index in Qdrant → retrieve with reranking → generate a cited answer through FastAPI.**
+
+Get this working and tested before expanding into the commercial platform.
+
+Use the existing code wherever practical.
+
+Continue through the phases as resources allow, always preserving a working application and verifiable implementation status.
+
+The final objective is a maintainable, self-hostable AI knowledge platform that can evolve from my personal portfolio assistant into a commercial RAG API product.
