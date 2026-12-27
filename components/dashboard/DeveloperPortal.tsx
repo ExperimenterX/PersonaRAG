@@ -129,7 +129,7 @@ console.log(data.answer);`;
             Developer Portal &amp; API Keys
           </h2>
           <p className="text-xs text-slate-500">
-            Generate cryptographically secure API keys with granular scopes (256-bit entropy, SHA-256 hashed).
+            Generate cryptographically secure API keys (SHA-256 hashed) with granular scopes and 10 req/min rate limiting scoped to API key, knowledge base, and assistant.
           </p>
         </div>
         <button

@@ -17,7 +17,7 @@ export default function AssistantManager({ assistants, knowledgeBases, onRefresh
   const [systemPrompt, setSystemPrompt] = useState(
     "You are a helpful AI assistant grounded strictly in verified knowledge."
   );
-  const [model, setModel] = useState("gemini-2.5-flash");
+  const [model, setModel] = useState("gpt-4.1");
   const [temperature, setTemperature] = useState(0.2);
   const [selectedKBs, setSelectedKBs] = useState<string[]>([]);
   const [publicAccess, setPublicAccess] = useState(true);
@@ -106,9 +106,9 @@ export default function AssistantManager({ assistants, knowledgeBases, onRefresh
                 onChange={(e) => setModel(e.target.value)}
                 className="w-full text-xs border border-slate-200 rounded-lg p-2.5 bg-white focus:border-indigo-500 outline-none"
               >
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Ultra Fast / Recommended)</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Reasoning)</option>
-                <option value="gpt-4o-mini">OpenAI GPT-4o-mini</option>
+                <option value="gpt-4.1">OpenAI GPT-4.1 (Primary / Default)</option>
+                <option value="gpt-4.1-mini">OpenAI GPT-4.1 Mini</option>
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Optional Fallback)</option>
               </select>
             </div>
           </div>
@@ -200,6 +200,10 @@ export default function AssistantManager({ assistants, knowledgeBases, onRefresh
               <div className="flex justify-between text-slate-500 text-[11px]">
                 <span>Model: <strong className="text-slate-800">{asst.model}</strong></span>
                 <span>Linked KBs: <strong className="text-slate-800">{asst.knowledge_base_ids.length}</strong></span>
+              </div>
+              <div className="flex justify-between text-slate-400 text-[10px]">
+                <span>Fusion: {Math.round((asst.dense_weight ?? 0.6) * 100)}% Dense / {Math.round((1 - (asst.dense_weight ?? 0.6)) * 100)}% BM25</span>
+                <span>{asst.candidate_count ?? 21} candidates → Top {asst.top_k}</span>
               </div>
 
               {asst.public_token && (

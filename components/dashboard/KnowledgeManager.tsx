@@ -50,15 +50,13 @@ export default function KnowledgeManager({ knowledgeBases, documents, onRefresh,
 
     setIsUploading(true);
     try {
-      const text = await file.text();
-      const res = await fetch("/api/v1/documents", {
+      const formData = new FormData();
+      formData.append("kb_id", selectedKBId);
+      formData.append("file", file);
+      const res = await fetch("/api/v1/documents/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-org-id": orgId },
-        body: JSON.stringify({
-          kb_id: selectedKBId,
-          name: file.name,
-          content: text,
-        }),
+        headers: { "x-org-id": orgId },
+        body: formData,
       });
 
       if (res.ok) {
@@ -143,7 +141,7 @@ export default function KnowledgeManager({ knowledgeBases, documents, onRefresh,
             Knowledge Bases &amp; Documents
           </h2>
           <p className="text-xs text-slate-500">
-            Upload PDFs, DOCX, Markdown, Text, or HTML. Documents are parsed, chunked, and embedded into Qdrant.
+            Upload PDFs, DOCX, Markdown, Text, or HTML. Parsed via Docling, split into 200-token chunks (30-token overlap), and indexed in FAISS or optional Pinecone.
           </p>
         </div>
         <button
@@ -275,7 +273,7 @@ export default function KnowledgeManager({ knowledgeBases, documents, onRefresh,
             <h3 className="text-sm font-semibold text-slate-900">
               Documents in Knowledge Base ({filteredDocs.length})
             </h3>
-            <span className="text-[11px] text-slate-400">Tenant-isolated vectors</span>
+            <span className="text-[11px] text-slate-400">FAISS local / Pinecone optional • Tenant-isolated</span>
           </div>
 
           <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
@@ -295,7 +293,7 @@ export default function KnowledgeManager({ knowledgeBases, documents, onRefresh,
                           {doc.file_type}
                         </span>
                         <span className="text-[9px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.2 rounded font-mono">
-                          Docling-pipeline
+                          Docling • 200t/30t
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
@@ -347,7 +345,7 @@ export default function KnowledgeManager({ knowledgeBases, documents, onRefresh,
               <div>
                 <h4 className="font-semibold text-sm">{viewingDocStatus.name}</h4>
                 <p className="text-[11px] text-slate-400">
-                  {viewingDocStatus.chunk_count} chunks indexed in Qdrant
+                  {viewingDocStatus.chunk_count} chunks indexed (FAISS / Pinecone provider)
                 </p>
               </div>
               <button

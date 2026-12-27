@@ -1,80 +1,38 @@
-# PersonaRAG Architecture & Technical Design
+# PersonaRAG Architecture
 
-## 1. System Architecture Overview
+PersonaRAG separates its multi-tenant control plane, ingestion pipeline, hybrid retrieval layer, and generation provider behind clean interfaces so components can run locally or with managed cloud services.
 
-PersonaRAG is structured as a **modular monolith** with independent asynchronous ingestion workers, multi-tenant isolation at both relational and vector database layers, and provider-neutral generative LLM interfaces.
+## Architectural Layers
 
-```
-                           +------------------------------------------+
-                           |  Client Applications & Embeddable Widget |
-                           +--------------------+---------------------+
-                                                |
-                                      HTTPS (Port 3000 / 8000)
-                                                |
-                           +--------------------v---------------------+
-                           |   API Gateway & Auth Middleware Layer    |
-                           |  (Key Auth, Constant-Time Hash, Scopes)  |
-                           +--------------------+---------------------+
-                                                |
-         +--------------------------------------+--------------------------------------+
-         |                                                                             |
-+--------v-------------------+                                              +----------v------------------+
-|   Query & Retrieval Engine |                                              | Document Ingestion Pipeline |
-|  - Tenant Vector Filter    |                                              |  - Upload Validation        |
-|  - Dense Cosine Similarity |                                              |  - Content Deduplication    |
-|  - Sparse BM25 Fusion      |                                              |  - Docling Normalization    |
-|  - Cross-Encoder Reranking |                                              |  - Semantic Chunker         |
-+--------+-------------------+                                              +----------+------------------+
-         |                                                                             |
-         | Context Chunks                                                              | Async Tasks
-         |                                                                             |
-+--------v-------------------+   +--------------------+   +-------------------+   +----v--------------------+
-| LLM Generator & Verifier   |   |   Qdrant Vector DB |   | PostgreSQL Store  |   | Celery / Redis Queue    |
-| - Gemini 2.5 Flash / OpenAI|   | - Tenant Payload   |   | - Users & Orgs    |   | - Durable State Tracking|
-| - Citations Mapper         |   | - Cosine Vectors   |   | - Assistants & KBs|   | - Bounded Backoff       |
-| - Lexical Faithfulness     |   | - Strict Isolation |   | - API Keys        |   | - Idempotent Ingestion  |
-+----------------------------+   +--------------------+   +-------------------+   +-------------------------+
-```
+1. **Web Interface & API Gateway (`app/`, `components/`, `lib/platform/backend_proxy.ts`)**
+   - Built with **Next.js 15**, **React 19**, **TypeScript**, and **Tailwind CSS v4** (replacing an earlier Vue.js prototype).
+   - Serves both the personal portfolio chatbot and the multi-tenant management console (assistants, knowledge bases, playground, API keys, usage).
+   - When `BACKEND_API_URL` is configured (default `http://api:8000` in Docker Compose), Next.js `/api/v1/*` routes proxy transparently to the Python FastAPI backend so the containerized app runs the full Python retrieval pipeline. When unset, standalone preview mode uses local in-process adapters.
 
----
+2. **Relational Persistence (`server/db/schema.sql`, `server/app/db/`)**
+   - **MySQL 8.0** schema and SQLAlchemy 2.0 repository (`server/app/db/repository.py`) for `users`, `knowledge_bases`, `assistants`, `assistant_knowledge_bases`, `documents`, `chunks`, `api_keys`, and `usage_records`.
+   - The standalone Next.js preview uses an in-memory store (`lib/platform/store.ts`) with the same tenant isolation contracts.
 
-## 2. Multi-Tenant Data Hierarchy
+3. **Authentication & Scoped Rate Limiting**
+   - **Google OAuth** ID token verification (`app/api/v1/auth/google/route.ts`, `server/app/auth/google_oauth.py`).
+   - **API keys** (`prag_live_...`) stored as SHA-256 hashes and verified with constant-time comparison.
+   - **Redis 7** sliding-window rate limiter enforcing **10 requests per minute** per user/API key, scoped to `(api_key, knowledge_base, assistant)`.
 
-```
-User (Account, Email, Password Hash)
-  └── OrganizationMember (Role: owner, admin, developer, viewer)
-        └── Organization / Workspace (Tenant boundary, plan, quotas)
-              ├── Assistant (Name, System Prompt, Model, Temperature, Top-K)
-              │     └── AssistantKnowledgeBases (Linked KBs)
-              ├── Knowledge Base (Name, Description, Embedding Model, Dimensions)
-              │     └── Document (Filename, Content Hash, File Size, State)
-              │           └── Chunk (Chunk Index, Content, Page, Heading, Tokens)
-              │                 └── Vector in Qdrant (Payload: org_id, kb_id, doc_id)
-              ├── ApiKey (Secret Verifier SHA-256, Prefix, Scopes, Rate Limits)
-              └── UsageRecord (Timestamp, Tokens In/Out, Latency, Status)
-```
+4. **Document Ingestion Pipeline (`server/app/ingestion/`, `lib/platform/ingestion.ts`)**
+   - Multipart binary uploads hit `/api/v1/documents/upload` and are parsed by **Docling** in the FastAPI backend (preserving headings, tables, and page numbers), with fallbacks for PDF (`pypdf`), DOCX (`python-docx`), Markdown, HTML, JSON, and plain text.
+   - **Chunking**: 200-token chunks with a 30-token overlap (~15%) via heading- and page-aware splitting plus a paragraph- and token-aware batch strategy.
 
----
+5. **Hybrid Retrieval & Reranking (`server/app/retrieval/`, `lib/platform/retrieval.ts`)**
+   - **Dense embeddings**: `intfloat/e5-base-v2` with `query:` / `passage:` prefixes.
+   - **Vector DB abstraction**: Disk-persisted **FAISS** (`IndexFlatIP` + JSON sidecar metadata) local default or optional **Pinecone** cloud provider (batched upsert, per-org namespaces, metadata filters, and defense-in-depth checks) selected via `VECTOR_DB_PROVIDER`.
+   - **Lexical retrieval**: BM25Okapi over tenant- and KB-filtered chunks.
+   - **Fusion**: Weighted linear combination (`0.6 × dense + 0.4 × BM25`) returning **21 candidates**.
+   - **Reranking**: `BAAI/bge-reranker-base` cross-encoder narrowing 21 candidates to the **top 5** passages.
 
-## 3. Grounded Retrieval & Verification Pipeline
+6. **Answer Generation & Verification (`server/app/generation/llm_provider.py`, `server/app/verifier/faithfulness.py`)**
+   - Primary LLM: **OpenAI GPT-4.1** (`gpt-4.1`).
+   - Grounded prompting keeps context concise and requires inline citations (`[1]..[5]`), followed by lexical sentence-level faithfulness verification.
+   - Optional Gemini fallback is available in the Next.js preview environment when `OPENAI_API_KEY` is unset.
 
-1. **Request Intake**:
-   - Client sends `POST /api/v1/assistants/{id}/query` with `Authorization: Bearer prag_live_...`.
-   - Middleware extracts API key, hashes with SHA-256, verifies key status and `assistant:query` scope.
-2. **Tenant Boundary Enforcement**:
-   - Confirms that the target Assistant belongs to the authenticated `org_id`.
-   - Obtains authorized `knowledge_base_ids`.
-3. **Hybrid Search**:
-   - **Dense Search**: Queries Qdrant with mandatory payload filter `filter.must = [{ key: "org_id", match: { value: orgId } }]`.
-   - **Sparse Search**: BM25 lexical token scoring over tenant document chunks with domain query expansion.
-   - **Score Fusion**: Linear combination: $S_{\text{fused}} = 0.65 \times S_{\text{dense}} + 0.35 \times S_{\text{sparse}}$.
-4. **Context Assembly**:
-   - Sorts top candidate chunks by fused score.
-   - Truncates to assistant's `top_k` setting.
-   - Assembles prompt with strict grounding rules: answers must reference citations `[1]`, `[2]` and declare if facts are missing.
-5. **Generation & Lexical Faithfulness Verification**:
-   - Generates response via Gemini 2.5 Flash.
-   - Evaluates sentence-by-sentence lexical overlap against retrieved contexts.
-   - Returns support rate percentage with visual traffic-light indicators.
-6. **Usage Accounting**:
-   - Records tokens consumed, latency in milliseconds, and retrieved chunk count against tenant quotas.
+7. **Experimental Graph Layer (`server/app/graph/neo4j_experimental.py`, `app/api/v1/graph/route.ts`)**
+   - Feature-flagged **Neo4j 5** module (`NEO4J_ENABLED=false` by default) extracting deterministic entity co-occurrences and querying them via parameterized Cypher with strict `org_id` and `kb_id` isolation on every node and relationship.

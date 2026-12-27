@@ -41,7 +41,8 @@ Thumbs.db
 
 # Environment variables
 .env
-.env.local
+.env.*
+!.env.example
 
 # Logs
 *.log
@@ -67,15 +68,20 @@ server/error_log.txt
 server/install_log.txt
 server/run_log.txt
 faiss_document_store*
+*.faiss
+*.index
 
-# Node modules
+# Node / Next.js
 node_modules/
+.next/
+out/
+.playwright-cli/
 client/dist/
 client/node_modules/
 
-# some other files
+# Some other files
 SAAS_ROADMAP.md
 SAAS_PRODUCT_ROADMAP.md
 
-#ouput
+# Output
 output/

@@ -115,8 +115,8 @@ export default function UsageAnalytics({ orgId }: Props) {
           </div>
           <div>
             <span className="text-[11px] text-slate-400 uppercase font-medium">Average RAG Latency</span>
-            <div className="text-xl font-bold text-slate-900">{usage.avgLatencyMs || 240} ms</div>
-            <span className="text-[10px] text-slate-500">Including dense vector search + LLM generation</span>
+            <div className="text-xl font-bold text-slate-900">{usage.avgLatencyMs ? `${usage.avgLatencyMs} ms` : "—"}</div>
+            <span className="text-[10px] text-slate-500">Including hybrid retrieval, reranking + generation</span>
           </div>
         </div>
 
@@ -126,8 +126,8 @@ export default function UsageAnalytics({ orgId }: Props) {
           </div>
           <div>
             <span className="text-[11px] text-slate-400 uppercase font-medium">Vector Storage</span>
-            <div className="text-xl font-bold text-slate-900">Qdrant Indexed</div>
-            <span className="text-[10px] text-slate-500">Payload filtered by tenant ID</span>
+            <div className="text-xl font-bold text-slate-900">FAISS / Pinecone</div>
+            <span className="text-[10px] text-slate-500">Tenant-scoped index with Redis 10 req/min rate limit</span>
           </div>
         </div>
       </div>

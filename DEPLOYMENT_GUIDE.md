@@ -1,82 +1,54 @@
-# PersonaRAG Deployment & Operations Guide
+# PersonaRAG Deployment & Docker Guide
 
-## 1. Quick Start with Docker Compose
+## Full-Stack Docker Compose (Local Reproduction)
 
-Ensure Docker (v24+) and Docker Compose (v2+) are installed.
+1. Copy the template and set strong local passwords:
 
 ```bash
-# 1. Clone repository & configure environment variables
 cp .env.example .env
-
-# Edit .env and set GEMINI_API_KEY=your_key
-# 2. Launch the complete platform stack
-docker compose up -d
-
-# 3. Check container health status
-docker compose ps
 ```
 
-The services will be available at:
-- **Web Dashboard & Embeddable Widget**: `http://localhost:3000`
-- **FastAPI Backend & OpenAPI Docs**: `http://localhost:8000/docs`
-- **Qdrant Vector Dashboard**: `http://localhost:6333/dashboard`
-- **MinIO Storage Console**: `http://localhost:9001`
+2. Build and launch all 5 services (`web`, `api`, `mysql`, `redis`, `neo4j`):
 
----
-
-## 2. Production Hardening & Reverse Proxy (Nginx)
-
-Example Nginx configuration with SSL termination and WebSocket/SSE support:
-
-```nginx
-server {
-    listen 80;
-    server_name api.personarag.yourdomain.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name api.personarag.yourdomain.com;
-
-    ssl_certificate /etc/letsencrypt/live/api.personarag.yourdomain.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/api.personarag.yourdomain.com/privkey.pem;
-
-    client_max_body_size 15M;
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-
-    location /api/v1/ {
-        proxy_pass http://127.0.0.1:3000/api/v1/;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_read_timeout 60s;
-    }
-}
-```
-
----
-
-## 3. Database Backup & Disaster Recovery
-
-### PostgreSQL Backup
 ```bash
-docker exec -t personarag-postgres pg_dump -U personarag personarag_db | gzip > backup_$(date +%Y%m%d_%H%M%S).sql.gz
+docker compose up --build
 ```
 
-### PostgreSQL Restore
+3. Optional: pre-cache `intfloat/e5-base-v2`, `BAAI/bge-reranker-base`, and Docling weights into the backend image:
+
 ```bash
-gunzip < backup_20261027_120000.sql.gz | docker exec -i personarag-postgres psql -U personarag -d personarag_db
+PRELOAD_MODELS=true docker compose up --build
 ```
 
-### Qdrant Vector Snapshots
+4. Check readiness:
+
 ```bash
-curl -X POST "http://localhost:6333/collections/personarag_chunks/snapshots"
+curl http://localhost:8000/api/v1/health/ready
+curl http://localhost:3000/api/v1/health/ready
 ```
-Snapshots are written directly to the persistent Docker volume `qdrant_data`.
+
+## Switching to Pinecone Cloud Vectors
+
+Update `.env` and restart `api`:
+
+```env
+VECTOR_DB_PROVIDER=pinecone
+PINECONE_API_KEY=your_pinecone_api_key
+PINECONE_INDEX_NAME=personarag
+PINECONE_HOST=https://your-index-host.svc.region.pinecone.io
+```
+
+## Enabling Experimental Neo4j Indexing
+
+Update `.env` and restart `api` (`neo4j` is already started by Docker Compose):
+
+```env
+NEO4J_ENABLED=true
+```
+
+## Production Hardening Checklist
+
+- Set `ALLOW_DEV_ORG_HEADER=false` so all requests require verified Bearer API keys.
+- Terminate TLS at a reverse proxy and restrict `CORS_ORIGINS`.
+- Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `OPENAI_API_KEY` via secret management.
+- Back up `mysql_data`, `faiss_artifacts`, and `neo4j_data` volumes if using persistent local storage.

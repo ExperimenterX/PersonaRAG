@@ -144,7 +144,7 @@ All REST endpoints require OAuth2 Bearer tokens and constant-time API key verifi
   assert.strictEqual(statusRes.status, 200);
   const statusData = await statusRes.json();
   assert.strictEqual(statusData.status, "ready");
-  console.log("✓ Document chunks inspected in Qdrant vector store:", statusData.chunks.length);
+  console.log("✓ Document chunks inspected in FAISS/Pinecone vector store:", statusData.chunks.length);
 
   // Clean up test document
   const deleteDocRes = await fetch(`${BASE_URL}/api/v1/documents/${createdDocId}`, {
@@ -154,8 +154,50 @@ All REST endpoints require OAuth2 Bearer tokens and constant-time API key verifi
   assert.strictEqual(deleteDocRes.status, 200);
   console.log("✓ Document and vectors deleted cleanly from vector store");
 
-  // 5. Usage Accounting & Quota Verification
-  console.log("\n[TEST 5] Testing Usage Metering & Quota Reporting...");
+  // 5. Scoped Rate Limit Verification (10 req/min per API key + KB + assistant)
+  console.log("\n[TEST 5] Verifying 10 req/min Scoped Rate Limit...");
+  const rlKeyRes = await fetch(`${BASE_URL}/api/v1/api-keys`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-org-id": "org_bhavani" },
+    body: JSON.stringify({ name: "Rate Limit Test Key", scopes: ["assistant:query"] }),
+  });
+  assert.strictEqual(rlKeyRes.status, 201);
+  const rlKeyData = await rlKeyRes.json();
+  const rlSecret = rlKeyData.secret_key;
+
+  let saw429 = false;
+  for (let i = 1; i <= 11; i++) {
+    const r = await fetch(`${BASE_URL}/api/v1/assistants/asst_bhavani/query`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${rlSecret}`,
+      },
+      body: JSON.stringify({ query: `Rate limit probe ${i}` }),
+    });
+    if (i <= 10) {
+      assert.strictEqual(r.status, 200, `Request ${i} should be allowed`);
+      if (i === 1) {
+        const payload = await r.json();
+        assert(payload.retrieved_contexts.length <= 5, "Top-K rerank must return at most 5 contexts");
+        assert.strictEqual(payload.pipeline.dense_weight, 0.6, "Dense weight must be 0.6");
+        assert.strictEqual(payload.pipeline.candidate_count, 21, "Candidate count must be 21");
+        console.log("✓ Retrieval pipeline metadata verified:", payload.pipeline.vector_db, "0.6 dense / 21->5");
+      }
+    } else {
+      assert.strictEqual(r.status, 429, "11th request within 60s must return 429 Too Many Requests");
+      saw429 = true;
+    }
+  }
+  assert(saw429, "Expected 429 on 11th request");
+  await fetch(`${BASE_URL}/api/v1/api-keys/${rlKeyData.api_key.id}/revoke`, {
+    method: "POST",
+    headers: { "x-org-id": "org_bhavani" },
+  });
+  console.log("✓ Scoped 10 req/min rate limit enforced with HTTP 429!");
+
+  // 6. Usage Accounting & Quota Verification
+  console.log("\n[TEST 6] Testing Usage Metering & Quota Reporting...");
   const usageRes = await fetch(`${BASE_URL}/api/v1/usage`, {
     headers: { "x-org-id": "org_bhavani" },
   });

@@ -2,16 +2,38 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/root/.cache/huggingface \
+    SENTENCE_TRANSFORMERS_HOME=/root/.cache/huggingface/sentence_transformers
+
+# System libraries required by Docling (PDF layout/vision), FAISS, and PyMySQL
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install CPU-friendly Python dependencies first for layer caching
+COPY server/requirements.txt /app/server/requirements.txt
+RUN pip install --upgrade pip \
+    && pip install -r /app/server/requirements.txt
 
-COPY . .
+COPY server /app/server
+
+# Optional build arg to bake E5, BGE Reranker, and Docling model weights into the image.
+# Leave false for fast builds; weights are downloaded once into the persistent hf_model_cache volume.
+ARG PRELOAD_MODELS=false
+RUN if [ "$PRELOAD_MODELS" = "true" ]; then python /app/server/scripts/download_models.py; fi
+
+RUN mkdir -p /app/server/artifacts /root/.cache/huggingface
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8000/api/v1/health/live || exit 1
+
+CMD ["uvicorn", "server.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

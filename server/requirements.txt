@@ -1,18 +1,44 @@
+# PersonaRAG FastAPI Backend Requirements
+# Core API Framework
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.9.0
-sqlalchemy>=2.0.35
-alembic>=1.13.3
-asyncpg>=0.29.0
-psycopg2-binary>=2.9.9
-redis>=5.1.0
-celery>=5.4.0
-qdrant-client>=1.12.0
-sentence-transformers>=3.1.1
-google-genai>=0.1.1
-openai>=1.52.0
-minio>=7.2.9
 python-multipart>=0.0.12
-httpx>=0.27.2
-docling>=2.0.0
+python-dotenv>=1.0.1
+
+# Relational Database (MySQL)
+SQLAlchemy>=2.0.35
+PyMySQL>=1.1.1
+cryptography>=43.0.0
+
+# Rate Limiting (Redis)
+redis>=5.1.1
+
+# Google OAuth Verification
+google-auth>=2.35.0
+requests>=2.32.3
+
+# Document Extraction (Docling + fallback helpers)
+docling>=2.14.0
+pypdf>=5.0.0
+python-docx>=1.1.2
+
+# Retrieval, Embeddings, Reranking & Local Vector DB (FAISS)
+numpy>=1.26.4
+faiss-cpu>=1.8.0
+rank-bm25>=0.2.2
+sentence-transformers>=3.1.1
+torch>=2.4.0
+
+# Optional Managed Cloud Vector DB (Pinecone)
+pinecone>=5.3.1
+
+# Experimental Graph Storage (Neo4j)
+neo4j>=5.25.0
+
+# LLM Answer Generation (Primary: OpenAI GPT-4.1)
+openai>=1.54.0
+
+# Testing
 pytest>=8.3.3
+httpx>=0.27.2

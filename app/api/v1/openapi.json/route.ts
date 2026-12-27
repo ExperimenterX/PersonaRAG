@@ -7,7 +7,7 @@ export async function GET() {
       title: "PersonaRAG Multi-Tenant AI Knowledge Platform API",
       version: "1.0.0",
       description:
-        "Commercial multi-tenant API for managing AI assistants, knowledge bases, document ingestion, and grounded RAG query generation with lexical faithfulness verification.",
+        "Multi-tenant RAG API supporting Google OAuth workspaces, Docling document ingestion (200-token chunks, 30-token overlap), hybrid BM25 + dense retrieval (0.6 dense weight, 21 candidates reranked to top 5 with BAAI/bge-reranker-base), FAISS/Pinecone vector store switching, OpenAI GPT-4.1 generation, and scoped 10 req/min Redis rate limiting.",
     },
     servers: [
       {
@@ -21,14 +21,14 @@ export async function GET() {
           type: "http",
           scheme: "bearer",
           bearerFormat: "prag_live_...",
-          description: "Cryptographically secure API key with scopes.",
+          description: "Cryptographically secure SHA-256 hashed API key with scopes.",
         },
       },
     },
     paths: {
       "/assistants/{id}/query": {
         post: {
-          summary: "Execute Grounded RAG Query",
+          summary: "Execute Grounded Hybrid RAG Query",
           security: [{ ApiKeyAuth: [] }],
           parameters: [
             {
@@ -47,6 +47,7 @@ export async function GET() {
                   required: ["query"],
                   properties: {
                     query: { type: "string", example: "What experience does Bhavani have at Bosch?" },
+                    kb_id: { type: "string", description: "Optional knowledge base filter within assistant scope" },
                     temperature: { type: "number", example: 0.2 },
                   },
                 },
@@ -55,7 +56,10 @@ export async function GET() {
           },
           responses: {
             "200": {
-              description: "Grounded answer with citations and verification support rate",
+              description: "Grounded answer with citations, reranked top-5 contexts, pipeline metadata, and verification support rate",
+            },
+            "429": {
+              description: "Rate limit exceeded (10 requests/minute per user/API key, knowledge base, and assistant)",
             },
           },
         },
@@ -70,7 +74,7 @@ export async function GET() {
       },
       "/documents": {
         get: { summary: "List Documents", security: [{ ApiKeyAuth: [] }] },
-        post: { summary: "Ingest and Index Document into Vector Store", security: [{ ApiKeyAuth: [] }] },
+        post: { summary: "Ingest and Index Document into FAISS or Pinecone Vector Store", security: [{ ApiKeyAuth: [] }] },
       },
       "/api-keys": {
         get: { summary: "List API Keys (Prefix only)", security: [{ ApiKeyAuth: [] }] },

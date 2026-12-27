@@ -1,147 +1,161 @@
-version: "3.8"
-
 services:
-  # Next.js Full-Stack Application & Dashboard
+  # 1. Next.js 15 / React 19 Frontend (proxies /api/v1/* to the FastAPI backend)
   web:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: personarag-web
-    restart: always
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - PORT=3000
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - QDRANT_URL=http://qdrant:6333
-      - DATABASE_URL=postgresql://personarag:personarag_secret@postgres:5432/personarag_db
-      - REDIS_URL=redis://redis:6379/0
-      - MINIO_ENDPOINT=minio:9000
+      - BACKEND_API_URL=http://api:8000
+      - VECTOR_DB_PROVIDER=${VECTOR_DB_PROVIDER:-faiss}
+      - NEXT_PUBLIC_GOOGLE_CLIENT_ID=${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1}
+      - NEO4J_ENABLED=${NEO4J_ENABLED:-false}
+      - RATE_LIMIT_RPM=${RATE_LIMIT_RPM:-10}
     depends_on:
-      postgres:
+      api:
         condition: service_healthy
-      qdrant:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/v1/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    restart: unless-stopped
+    networks:
+      - personarag_net
 
-  # Dedicated Python FastAPI Backend (Modular Monolith)
-  backend:
+  # 2. Python FastAPI Backend (Docling, 200/30 Chunking, E5, FAISS/Pinecone, BM25, BGE Reranker, GPT-4.1, Neo4j)
+  api:
     build:
-      context: ./server
-      dockerfile: Dockerfile.backend
-    container_name: personarag-api
-    restart: always
+      context: .
+      dockerfile: server/Dockerfile.backend
+      args:
+        PRELOAD_MODELS: ${PRELOAD_MODELS:-false}
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://personarag:personarag_secret@postgres:5432/personarag_db
+      - APP_ENV=${APP_ENV:-production}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - ALLOW_DEV_ORG_HEADER=${ALLOW_DEV_ORG_HEADER:-true}
+      - MYSQL_URL=mysql+pymysql://${MYSQL_USER:-personarag}:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@mysql:3306/${MYSQL_DATABASE:-personarag}
       - REDIS_URL=redis://redis:6379/0
-      - QDRANT_HOST=qdrant
-      - QDRANT_PORT=6333
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      qdrant:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  # Celery Asynchronous Ingestion Worker
-  worker:
-    build:
-      context: ./server
-      dockerfile: Dockerfile.backend
-    container_name: personarag-celery-worker
-    command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "-c", "4"]
-    restart: always
-    environment:
-      - DATABASE_URL=postgresql://personarag:personarag_secret@postgres:5432/personarag_db
-      - REDIS_URL=redis://redis:6379/0
-      - QDRANT_HOST=qdrant
-      - QDRANT_PORT=6333
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  # Qdrant Vector Database
-  qdrant:
-    image: qdrant/qdrant:v1.12.0
-    container_name: personarag-qdrant
-    restart: always
-    ports:
-      - "6333:6333"
-      - "6334:6334"
+      - RATE_LIMIT_RPM=${RATE_LIMIT_RPM:-10}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - CHUNK_SIZE_TOKENS=${CHUNK_SIZE_TOKENS:-200}
+      - CHUNK_OVERLAP_TOKENS=${CHUNK_OVERLAP_TOKENS:-30}
+      - EMBED_MODEL=${EMBED_MODEL:-intfloat/e5-base-v2}
+      - RERANKER_MODEL=${RERANKER_MODEL:-BAAI/bge-reranker-base}
+      - DENSE_WEIGHT=${DENSE_WEIGHT:-0.6}
+      - RETRIEVAL_CANDIDATE_K=${RETRIEVAL_CANDIDATE_K:-21}
+      - RERANK_TOP_K=${RERANK_TOP_K:-5}
+      - VECTOR_DB_PROVIDER=${VECTOR_DB_PROVIDER:-faiss}
+      - FAISS_INDEX_PATH=/app/server/artifacts/faiss.index
+      - PINECONE_API_KEY=${PINECONE_API_KEY:-}
+      - PINECONE_INDEX_NAME=${PINECONE_INDEX_NAME:-personarag}
+      - PINECONE_HOST=${PINECONE_HOST:-}
+      - PINECONE_NAMESPACE_PREFIX=${PINECONE_NAMESPACE_PREFIX:-org}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1}
+      - NEO4J_ENABLED=${NEO4J_ENABLED:-false}
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=${NEO4J_USER:-neo4j}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
     volumes:
-      - qdrant_data:/qdrant/storage
+      - faiss_artifacts:/app/server/artifacts
+      - hf_model_cache:/root/.cache/huggingface
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/6333' || exit 1"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+    networks:
+      - personarag_net
+
+  # 3. MySQL 8.0 (Users, Knowledge Bases, Assistants, Documents, Chunks, API Keys, Usage)
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-personarag}
+      MYSQL_USER: ${MYSQL_USER:-personarag}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./server/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - personarag_net
 
-  # PostgreSQL Relational Database (Multi-Tenant Store)
-  postgres:
-    image: postgres:16-alpine
-    container_name: personarag-postgres
-    restart: always
-    environment:
-      POSTGRES_USER: personarag
-      POSTGRES_PASSWORD: personarag_secret
-      POSTGRES_DB: personarag_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U personarag -d personarag_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  # Redis for Celery Broker & Rate Limiting
+  # 4. Redis 7 (Scoped Rate Limiting: 10 req/min per user/API key, KB, assistant)
   redis:
     image: redis:7-alpine
-    container_name: personarag-redis
-    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - personarag_net
 
-  # MinIO S3-Compatible Object Storage
-  minio:
-    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
-    container_name: personarag-minio
-    restart: always
-    command: server /data --console-address ":9001"
+  # 5. Neo4j 5 Community (Experimental entity & cross-document relationship store; toggle via NEO4J_ENABLED)
+  neo4j:
+    image: neo4j:5-community
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "7474:7474"
+      - "7687:7687"
     volumes:
-      - minio_data:/data
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "sh -c 'U=$${NEO4J_AUTH%%/*}; P=$${NEO4J_AUTH#*/}; cypher-shell -u \"$$U\" -p \"$$P\" \"RETURN 1;\" > /dev/null 2>&1'"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - personarag_net
 
 volumes:
-  postgres_data:
-  qdrant_data:
+  faiss_artifacts:
+  hf_model_cache:
+  mysql_data:
   redis_data:
-  minio_data:
+  neo4j_data:
+  neo4j_logs:
+
+networks:
+  personarag_net:
+    driver: bridge

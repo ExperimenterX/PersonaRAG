@@ -213,7 +213,7 @@ export default function Playground({ assistants, orgId }: Props) {
             {showInspector && (
               <div className="space-y-3">
                 <p className="text-[11px] text-slate-500">
-                  Inspecting top candidate passages retrieved from Qdrant via hybrid (dense + BM25) search.
+                  Hybrid retrieval (0.6 dense / 0.4 BM25) over FAISS or optional Pinecone: 21 candidates reranked to top 5 (BAAI/bge-reranker-base in Python backend).
                 </p>
 
                 {result?.retrieved_contexts ? (
@@ -234,12 +234,15 @@ export default function Playground({ assistants, orgId }: Props) {
                         <p className="text-slate-600 line-clamp-3 leading-relaxed text-[11px]">
                           {ctx.content}
                         </p>
-                        <div className="flex gap-2 text-[10px] text-slate-400 font-mono">
+                        <div className="flex flex-wrap gap-2 text-[10px] text-slate-400 font-mono">
                           {ctx.dense_score !== undefined && (
                             <span>Dense: {(ctx.dense_score * 100).toFixed(0)}%</span>
                           )}
                           {ctx.bm25_score !== undefined && (
                             <span>BM25: {(ctx.bm25_score * 100).toFixed(0)}%</span>
+                          )}
+                          {ctx.rerank_score !== undefined && (
+                            <span>Rerank: {(ctx.rerank_score * 100).toFixed(0)}%</span>
                           )}
                           {ctx.page_number && <span>Page: {ctx.page_number}</span>}
                         </div>

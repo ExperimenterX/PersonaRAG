@@ -367,7 +367,7 @@ export default function HomePage() {
               </h2>
               <ul className="list-disc pl-6 space-y-2 text-slate-600 text-sm md:text-base leading-relaxed">
                 <li>
-                  <strong>PersonaRAG</strong> – Commercial multi-tenant AI knowledge platform with hybrid Qdrant retrieval, faithfulness verification, and embeddable widget
+                  <strong>PersonaRAG</strong> – Multi-tenant AI knowledge platform with hybrid FAISS / Pinecone + BM25 retrieval, BGE reranking, OpenAI GPT-4.1, and embeddable widget
                 </li>
                 <li>
                   <strong>SyncAI</strong> – AI-powered student assistant with multi-stage retrieval and AWS integration
@@ -393,7 +393,7 @@ export default function HomePage() {
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border-l-4 border-indigo-600 text-sm leading-relaxed">
                   <strong className="block text-slate-900 mb-1">AI/ML:</strong>
-                  <span className="text-slate-600">LLMs, RAG Systems, Qdrant, NLP, LangChain, FAISS, Sentence Transformers</span>
+                  <span className="text-slate-600">LLMs, RAG Systems, FAISS, Pinecone, BM25, BGE Reranker, Docling, Neo4j (experimental)</span>
                 </div>
                 <div className="p-3.5 bg-slate-50 rounded-xl border-l-4 border-indigo-600 text-sm leading-relaxed">
                   <strong className="block text-slate-900 mb-1">Cloud:</strong>
